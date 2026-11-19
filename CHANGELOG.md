@@ -1,3 +1,7 @@
+## 12.60.0
+
+* KoolbaseCollectionList(firstPageOnly: true) shows the first page only: no Load more, and nothing loads as the end comes near (a dashboard's latest five, whose View all opens the whole list). Pull-to-refresh and live updates still re-read that page.
+
 ## 12.59.0
 
 * Signed-in devices, named (needs the API with it): Koolbase.auth.listSessions() lists every device still signed in, not only those used in the last 15 minutes, this device first. Each KoolbaseSessionInfo also has device ("Chrome on macOS", "iOS 18.1"), lastActiveAt (its last renewal) and signedInAt. An older API sends none: "Unknown device", and createdAt for both times.

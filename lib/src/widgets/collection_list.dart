@@ -620,7 +620,14 @@ class KoolbaseCollectionList extends StatefulWidget {
     this.search,
     this.onRows,
     this.scrollController,
+    this.firstPageOnly = false,
   });
+
+  /// Shows the first page only (#48 R3): no Load more, and nothing loads as
+  /// the end comes near -- a dashboard's "latest five" whose View all opens
+  /// the whole list elsewhere. Pull-to-refresh and live updates still re-read
+  /// that first page. Default false: page after page.
+  final bool firstPageOnly;
 
   /// How many rows the list shows (#224), for something else on the screen
   /// to follow -- a heading that hides with an empty list. Null while it
@@ -756,8 +763,12 @@ class _KoolbaseCollectionListState extends State<KoolbaseCollectionList> {
     });
   }
 
+  /// Whether the list offers its next page: there is one, and it shows more
+  /// than the first.
+  bool get _more => !widget.firstPageOnly && _controller.hasMore;
+
   void _nearEnd() {
-    if (!_sideways.hasClients) return;
+    if (!_sideways.hasClients || widget.firstPageOnly) return;
     if (_sideways.position.extentAfter < 240) _controller.loadMore();
   }
 
@@ -958,7 +969,7 @@ class _KoolbaseCollectionListState extends State<KoolbaseCollectionList> {
           // One more row while there is more to load: the control that
           // says so. A list that showed twenty and stopped was quietly
           // claiming to be the whole collection.
-          itemCount: records.length + (_controller.hasMore ? 1 : 0),
+          itemCount: records.length + (_more ? 1 : 0),
           separatorBuilder:
               widget.separatorBuilder ?? (_, __) => const Divider(height: 1),
           itemBuilder: (context, index) {
@@ -991,7 +1002,7 @@ class _KoolbaseCollectionListState extends State<KoolbaseCollectionList> {
     Widget header(String key) =>
         widget.sectionHeaderBuilder?.call(context, key) ??
         KoolbaseSectionHeader(label: key);
-    final more = _controller.hasMore
+    final more = _more
         ? _LoadMore(
             loading: _controller.loadingMore,
             onTap: _controller.loadMore,
@@ -1077,7 +1088,7 @@ class _KoolbaseCollectionListState extends State<KoolbaseCollectionList> {
               if (i > 0) separator(context, i - 1),
               widget.itemBuilder(context, records[i]),
             ],
-            if (_controller.hasMore)
+            if (_more)
               _LoadMore(
                 loading: _controller.loadingMore,
                 onTap: _controller.loadMore,
