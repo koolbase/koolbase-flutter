@@ -120,13 +120,23 @@ class KoolbaseGroupBy {
 class KoolbaseMeasure {
   final String? field;
 
-  /// count | sum | avg | min | max
+  /// count | sum | avg | min | max | sum_product
   final String aggregate;
 
   /// The key it comes back under in [KoolbaseAggregateGroup.values].
   final String as;
 
-  const KoolbaseMeasure._(this.field, this.aggregate, this.as);
+  /// sum_product: the second field. Each record contributes [field] times
+  /// [by], and counts only when both are numbers.
+  final String? by;
+
+  /// sum_product: 100 when [by] is a percentage stored 0 to 100, so 40
+  /// multiplies as 0.4. Not needed when the field is declared a percent or
+  /// probability: its declared scale is used.
+  final int? byScale;
+
+  const KoolbaseMeasure._(this.field, this.aggregate, this.as,
+      {this.by, this.byScale});
 
   /// Counts RECORDS, so it needs no field and skips nothing.
   const KoolbaseMeasure.count({required String as}) : this._(null, 'count', as);
@@ -139,9 +149,18 @@ class KoolbaseMeasure {
   const KoolbaseMeasure.max(String field, {required String as})
       : this._(field, 'max', as);
 
+  /// The weighted sum: [field] times [by], added up over the records where
+  /// both are numbers -- amount times probability. A record missing either
+  /// is skipped and reported, never taken as 0 or 1.
+  const KoolbaseMeasure.sumProduct(String field, String by,
+      {required String as, int? byScale})
+      : this._(field, 'sum_product', as, by: by, byScale: byScale);
+
   Map<String, dynamic> toJson() => {
         if (field != null) 'field': field,
         'aggregate': aggregate,
+        if (by != null) 'by': by,
+        if (byScale != null) 'by_scale': byScale,
         'as': as,
       };
 }
@@ -209,6 +228,14 @@ class KoolbaseAggregateGroup {
   /// different from a sum of zero.
   final Map<String, double?> values;
 
+  /// Every value as an exact decimal string, computed without floating
+  /// point: "1234.50", never 1234.4999999. Same keys and the same nulls as
+  /// [values]. Read money from here and format the string; do not parse it
+  /// to a double first. A sum, min, max and sum_product are exact; an
+  /// average is given to 12 decimal places; a count is an integer. Empty
+  /// against an API from before exact totals.
+  final Map<String, String?> exact;
+
   /// The collection's count minimum (#299), when this group's count was
   /// below it: every value is null, and what to show is "Fewer than
   /// [fewerThan]" -- never 0, and never nothing.
@@ -217,6 +244,7 @@ class KoolbaseAggregateGroup {
   const KoolbaseAggregateGroup({
     required this.category,
     required this.values,
+    this.exact = const {},
     this.fewerThan,
   });
 
@@ -226,6 +254,10 @@ class KoolbaseAggregateGroup {
         values: {
           for (final e in (j['values'] as Map<String, dynamic>? ?? const {}).entries)
             e.key: (e.value as num?)?.toDouble(),
+        },
+        exact: {
+          for (final e in (j['exact'] as Map<String, dynamic>? ?? const {}).entries)
+            e.key: e.value as String?,
         },
         fewerThan: (j['fewer_than'] as num?)?.toInt(),
       );
@@ -238,10 +270,16 @@ class KoolbaseAggregateAccounting {
   /// Present when [skipped] > 0: 'missing', 'not_numeric', or 'mixed'.
   final String? skippedReason;
 
+  /// sum_product only, when [skipped] > 0: how many skipped records had no
+  /// usable number in each of its two fields. A record lacking both counts
+  /// under both.
+  final Map<String, int>? skippedByField;
+
   const KoolbaseAggregateAccounting({
     required this.counted,
     required this.skipped,
     this.skippedReason,
+    this.skippedByField,
   });
 
   factory KoolbaseAggregateAccounting.fromJson(Map<String, dynamic> j) =>
@@ -249,5 +287,11 @@ class KoolbaseAggregateAccounting {
         counted: (j['counted'] as num?)?.toInt() ?? 0,
         skipped: (j['skipped'] as num?)?.toInt() ?? 0,
         skippedReason: j['skipped_reason'] as String?,
+        skippedByField: j['skipped_by_field'] is Map
+            ? {
+                for (final e in (j['skipped_by_field'] as Map).entries)
+                  '${e.key}': (e.value as num).toInt(),
+              }
+            : null,
       );
 }

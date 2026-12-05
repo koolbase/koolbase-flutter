@@ -1,3 +1,10 @@
+## 12.63.0
+
+* Exact totals (needs the API with C5): every aggregate value also comes as a decimal string in KoolbaseAggregateGroup.exact, computed without floating point. A sum of 0.10 and 0.20 is "0.30"; values holds the nearest double. Read money from exact and format the string; do not parse it to a double first. Empty against an older API.
+* KoolbaseMeasure.sumProduct(field, by, as: ...) adds up the product of two fields over the records where both are numbers: amount times probability. byScale: 100 says by is a percentage stored 0 to 100.
+* KoolbaseAggregateAccounting.skippedByField on a sumProduct: how many skipped records lacked a usable number in each of the two fields.
+* Two new refusals to expect on totals over fields with a money role: mixed_currencies (amounts in more than one currency, neither grouped by the currency field nor filtered to one) and incompatible_units (the product of two amounts of money).
+
 ## 12.62.0
 
 * Writes that run exactly once (needs the API with E4a idempotency): insert, upsert and batch, and a record's update and delete, take idempotencyKey:. One key per logical write, the same on every retry of it: the server runs the write once, a retry gets the original answer, and the same key with a different write is refused with code idempotency_key_reused. Without a key, nothing changes.
