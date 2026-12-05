@@ -47,6 +47,15 @@ class KoolbaseAggregate {
   /// At least one.
   final List<KoolbaseMeasure> measures;
 
+  /// Values the server works out from the measures, exactly and in one
+  /// place, so an app does no arithmetic of its own. At most 8. A request
+  /// with [derived] or [compare] reads what the caller may read: it is
+  /// never answered on a collection's wider Count rule.
+  final List<KoolbaseDerived> derived;
+
+  /// The same measures over the period before, in one request.
+  final KoolbaseCompare? compare;
+
   const KoolbaseAggregate({
     required this.collection,
     this.where = const [],
@@ -54,6 +63,8 @@ class KoolbaseAggregate {
     this.timezone,
     this.groupBy,
     required this.measures,
+    this.derived = const [],
+    this.compare,
   });
 
   Map<String, dynamic> toJson() {
@@ -68,7 +79,144 @@ class KoolbaseAggregate {
         if (filter != null && timezone != null) 'timezone': timezone,
         if (groupBy != null) 'group_by': groupBy!.toJson(),
         'measures': [for (final m in measures) m.toJson()],
+        if (derived.isNotEmpty) 'derived': [for (final d in derived) d.toJson()],
+        if (compare != null) 'compare': compare!.toJson(),
       };
+  }
+}
+
+/// A value derived from a request's measures. An operand is a measure's
+/// name ([KoolbaseMeasure.as]); `previous: true` reads its value over the
+/// previous window of a [KoolbaseCompare].
+class KoolbaseDerived {
+  final String as;
+  final String op;
+  final String a;
+  final bool aPrevious;
+  final String? b;
+  final bool bPrevious;
+
+  const KoolbaseDerived._(this.as, this.op, this.a, this.b,
+      {this.aPrevious = false, this.bPrevious = false});
+
+  /// a minus b.
+  const KoolbaseDerived.difference(String a, String b,
+      {required String as, bool aPrevious = false, bool bPrevious = false})
+      : this._(as, 'difference', a, b, aPrevious: aPrevious, bPrevious: bPrevious);
+
+  /// a divided by b.
+  const KoolbaseDerived.ratio(String a, String b,
+      {required String as, bool aPrevious = false, bool bPrevious = false})
+      : this._(as, 'ratio', a, b, aPrevious: aPrevious, bPrevious: bPrevious);
+
+  /// The change from b to a, as a fraction: 0.25 is up 25%.
+  const KoolbaseDerived.percentChange(String a, String b,
+      {required String as, bool aPrevious = false, bool bPrevious = false})
+      : this._(as, 'percent_change', a, b, aPrevious: aPrevious, bPrevious: bPrevious);
+
+  /// [measure]'s change from the previous window of the comparison.
+  const KoolbaseDerived.changeFromPrevious(String measure, {required String as})
+      : this._(as, 'percent_change', measure, measure, bPrevious: true);
+
+  /// A group's value over the same measure across every group.
+  const KoolbaseDerived.shareOfTotal(String measure, {required String as})
+      : this._(as, 'share_of_total', measure, null);
+
+  static Object _operand(String measure, bool previous) =>
+      previous ? {'measure': measure, 'period': 'previous'} : measure;
+
+  Map<String, dynamic> toJson() => {
+        'as': as,
+        'op': op,
+        'a': _operand(a, aPrevious),
+        if (b != null) 'b': _operand(b!, bPrevious),
+      };
+}
+
+/// The period a [KoolbaseAggregate] is compared over. [field] is a declared
+/// date or date-and-time field, or `created_at`. [timezone] (IANA) is
+/// required: it decides where a day and a month begin.
+class KoolbaseCompare {
+  final String field;
+  final Object _period;
+  final String timezone;
+
+  const KoolbaseCompare._(this.field, this._period, this.timezone);
+
+  /// Today so far, against yesterday up to the same time.
+  const KoolbaseCompare.day(String field, {required String timezone})
+      : this._(field, 'day', timezone);
+
+  /// This week so far (from Monday), against the same days of last week.
+  const KoolbaseCompare.week(String field, {required String timezone})
+      : this._(field, 'week', timezone);
+
+  /// This month so far, against the same days of last month.
+  const KoolbaseCompare.month(String field, {required String timezone})
+      : this._(field, 'month', timezone);
+
+  const KoolbaseCompare.quarter(String field, {required String timezone})
+      : this._(field, 'quarter', timezone);
+
+  const KoolbaseCompare.year(String field, {required String timezone})
+      : this._(field, 'year', timezone);
+
+  /// The [days] days up to now, against the [days] before them.
+  KoolbaseCompare.lastDays(String field, int days, {required String timezone})
+      : this._(field, {'last_days': days}, timezone);
+
+  /// A range, against one of the same length just before it. [from] and
+  /// [to] are dates (2026-11-07) or dates and times with their zone.
+  KoolbaseCompare.range(String field, String from, String to,
+      {required String timezone})
+      : this._(field, {'from': from, 'to': to}, timezone);
+
+  Map<String, dynamic> toJson() =>
+      {'field': field, 'period': _period, 'timezone': timezone};
+}
+
+/// A derived answer: its exact value as a decimal string, or why there is
+/// none. [reason] is one of: no_value (an operand had nothing to count),
+/// zero_denominator, new (a change from 0 to above 0: show "New", never a
+/// percentage), no_change (from 0 to 0; the value is "0"), no_prior_data
+/// (nothing at all before the current period, so there is no comparison).
+class KoolbaseDerivedValue {
+  final String? value;
+  final String? reason;
+  const KoolbaseDerivedValue({this.value, this.reason});
+
+  factory KoolbaseDerivedValue.fromJson(Map<String, dynamic> j) =>
+      KoolbaseDerivedValue(
+          value: j['value'] as String?, reason: j['reason'] as String?);
+}
+
+/// What a comparison compared, to caption it truthfully. Each window
+/// includes its start and not its end.
+class KoolbasePeriods {
+  final DateTime currentFrom, currentTo, previousFrom, previousTo;
+
+  /// A calendar period still running: the previous window is the same
+  /// elapsed span of the period before, not the whole of it.
+  final bool partial;
+
+  const KoolbasePeriods({
+    required this.currentFrom,
+    required this.currentTo,
+    required this.previousFrom,
+    required this.previousTo,
+    required this.partial,
+  });
+
+  factory KoolbasePeriods.fromJson(Map<String, dynamic> j) {
+    DateTime at(String window, String end) =>
+        DateTime.parse((j[window] as Map<String, dynamic>)[end] as String);
+    return KoolbasePeriods(
+      currentFrom: at('current', 'from'),
+      currentTo: at('current', 'to'),
+      previousFrom: at('previous', 'from'),
+      previousTo: at('previous', 'to'),
+      partial: j['partial'] == true,
+    );
   }
 }
 
@@ -191,12 +339,29 @@ class KoolbaseAggregateResult {
   /// sees beyond what the caller may read, under the collection's Count rule.
   final int? fewerThan;
 
+  /// With a comparison: the two windows that were compared.
+  final KoolbasePeriods? periods;
+
+  /// With a comparison: records matched in the previous window, and its
+  /// accounting per measure.
+  final int? previousMatched;
+  final Map<String, KoolbaseAggregateAccounting>? previousAccounting;
+
+  /// With a comparison: false when nothing the caller may read lies before
+  /// the current period at all -- "this did not exist last month", as
+  /// distinct from "nothing was sold last month".
+  final bool? hasPriorData;
+
   const KoolbaseAggregateResult({
     required this.groups,
     required this.matched,
     required this.accounting,
     this.tooManyGroups = false,
     this.fewerThan,
+    this.periods,
+    this.previousMatched,
+    this.previousAccounting,
+    this.hasPriorData,
   });
 
   factory KoolbaseAggregateResult.fromJson(Map<String, dynamic> j) =>
@@ -214,6 +379,19 @@ class KoolbaseAggregateResult {
         },
         tooManyGroups: j['too_many_groups'] == true,
         fewerThan: (j['fewer_than'] as num?)?.toInt(),
+        periods: j['periods'] is Map<String, dynamic>
+            ? KoolbasePeriods.fromJson(j['periods'] as Map<String, dynamic>)
+            : null,
+        previousMatched: (j['previous_matched'] as num?)?.toInt(),
+        previousAccounting: j['previous_accounting'] is Map<String, dynamic>
+            ? {
+                for (final e
+                    in (j['previous_accounting'] as Map<String, dynamic>).entries)
+                  e.key: KoolbaseAggregateAccounting.fromJson(
+                      e.value as Map<String, dynamic>),
+              }
+            : null,
+        hasPriorData: j['has_prior_data'] as bool?,
       );
 }
 
@@ -241,11 +419,22 @@ class KoolbaseAggregateGroup {
   /// [fewerThan]" -- never 0, and never nothing.
   final int? fewerThan;
 
+  /// With a comparison: the measures over the previous window, as doubles
+  /// and as exact decimal strings.
+  final Map<String, double?>? previousValues;
+  final Map<String, String?>? previousExact;
+
+  /// Each derived value, keyed by [KoolbaseDerived.as]. Empty without any.
+  final Map<String, KoolbaseDerivedValue> derived;
+
   const KoolbaseAggregateGroup({
     required this.category,
     required this.values,
     this.exact = const {},
     this.fewerThan,
+    this.previousValues,
+    this.previousExact,
+    this.derived = const {},
   });
 
   factory KoolbaseAggregateGroup.fromJson(Map<String, dynamic> j) =>
@@ -260,6 +449,28 @@ class KoolbaseAggregateGroup {
             e.key: e.value as String?,
         },
         fewerThan: (j['fewer_than'] as num?)?.toInt(),
+        previousValues: j['previous'] is Map<String, dynamic>
+            ? {
+                for (final e in (((j['previous'] as Map<String, dynamic>)['values'])
+                            as Map<String, dynamic>? ??
+                        const {})
+                    .entries)
+                  e.key: (e.value as num?)?.toDouble(),
+              }
+            : null,
+        previousExact: j['previous'] is Map<String, dynamic>
+            ? {
+                for (final e in (((j['previous'] as Map<String, dynamic>)['exact'])
+                            as Map<String, dynamic>? ??
+                        const {})
+                    .entries)
+                  e.key: e.value as String?,
+              }
+            : null,
+        derived: {
+          for (final e in (j['derived'] as Map<String, dynamic>? ?? const {}).entries)
+            e.key: KoolbaseDerivedValue.fromJson(e.value as Map<String, dynamic>),
+        },
       );
 }
 

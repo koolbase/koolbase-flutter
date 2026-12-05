@@ -1,3 +1,9 @@
+## 12.65.0
+
+* Derived values (needs the API with C6): KoolbaseAggregate takes derived, values the server works out from the request's measures, exactly and in one place, so an app does no arithmetic. KoolbaseDerived.difference, .ratio, .percentChange (a fraction: 0.25 is up 25%), .shareOfTotal and .changeFromPrevious. Each comes back in group.derived[name] as a KoolbaseDerivedValue: value, a decimal string, or a reason where there is none: no_value, zero_denominator, new (from 0 to above 0: show "New", never a percentage), no_change, no_prior_data.
+* Comparison with the previous period: KoolbaseAggregate takes compare. KoolbaseCompare.day, .week, .month, .quarter and .year compare the period so far with the same elapsed span of the one before; .lastDays and .range compare with the same length just before. A timezone is required. Each group gains previousValues and previousExact; the result gains periods (the two windows, and partial), previousMatched, previousAccounting and hasPriorData.
+* A request with derived or compare reads what the caller may read. It is never answered on a collection's wider Count rule.
+
 ## 12.64.0
 
 * A field compared with another field (needs the API with C7): KbValue.field(name) is another field of the same record, as the value of a condition. KbField('stock').lt(KbValue.field('reorder_level')), KbField('delivered_at').onOrBefore(KbValue.field('due')), KbField('reviewer').neq(KbValue.field('created_by')). It works in lists, totals, charts and counts.
