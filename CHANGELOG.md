@@ -1,3 +1,10 @@
+## 12.64.0
+
+* A field compared with another field (needs the API with C7): KbValue.field(name) is another field of the same record, as the value of a condition. KbField('stock').lt(KbValue.field('reorder_level')), KbField('delivered_at').onOrBefore(KbValue.field('due')), KbField('reviewer').neq(KbValue.field('created_by')). It works in lists, totals, charts and counts.
+* What fits: number with number; a date with a date or a date and time; a choice with a choice of the same values; a user with a user or created_by; a reference with a reference to the same collection. Both fields must be declared; anything else is refused by the server with its usual query codes.
+* A record missing either value never matches, for every operator including neq. Use isEmpty() to find those.
+* incompatible_units is refused where the fields' roles say the amounts cannot be compared, such as two currencies. Nothing is converted.
+
 ## 12.63.0
 
 * Exact totals (needs the API with C5): every aggregate value also comes as a decimal string in KoolbaseAggregateGroup.exact, computed without floating point. A sum of 0.10 and 0.20 is "0.30"; values holds the nearest double. Read money from exact and format the string; do not parse it to a double first. Empty against an older API.

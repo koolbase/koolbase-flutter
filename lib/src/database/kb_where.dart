@@ -167,6 +167,16 @@ class KbValue {
   /// One of the signed-in user's claims, as the server set it. Refused
   /// (`caller_claim_missing`) when the user has none.
   static KbValue callerClaim(String name) => KbValue._({'kind': 'caller', 'path': 'claims.$name'});
+
+  /// Another field of the same record, to compare this one with:
+  /// `KbField('stock').lt(KbValue.field('reorder_level'))`. Both fields must
+  /// be declared and their types must fit: number with number, a date with a
+  /// date or a date and time, a choice with a choice of the same values, a
+  /// user with a user (or created_by), a reference with a reference to the
+  /// same collection. With eq, neq, gt, gte, lt, lte, before, after,
+  /// onOrBefore, onOrAfter and on. A record missing either value never
+  /// matches. One hop through a reference is allowed: 'order_id.due_date'.
+  static KbValue field(String name) => KbValue._({'kind': 'field', 'field': name});
 }
 
 /// One sort field. Typed by the declaration; values that are empty or do
