@@ -360,6 +360,7 @@ class KoolbaseError {
             // deciding what to do needs no second fetch. Dropping it here
             // would defeat the reason it is carried.
             if (e.currentRecord != null) 'current_record': e.currentRecord,
+            if (e.readable != null) 'readable': e.readable,
           },
         );
       }

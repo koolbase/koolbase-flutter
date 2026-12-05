@@ -1,3 +1,8 @@
+## 12.61.0
+
+* Conditional batches (needs the API with E4a): KoolbaseBatchOp.update(id, data, expectedRevision: n) and KoolbaseBatchOp.delete(id, expectedRevision: n) apply only if the record still carries that revision; a mismatch rolls back the whole batch with KoolbaseRevisionMismatchException. Without it, ops are unconditional, as before.
+* KoolbaseRevisionMismatchException.readable: false when you may not read the record now. The server then withholds it and says only the revisions, so currentRecord is null. True when currentRecord carries it. Null from an older API. Revisions up to 2^53 - 1 travel exactly.
+
 ## 12.60.0
 
 * KoolbaseCollectionList(firstPageOnly: true) shows the first page only: no Load more, and nothing loads as the end comes near (a dashboard's latest five, whose View all opens the whole list). Pull-to-refresh and live updates still re-read that page.

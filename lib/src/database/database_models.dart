@@ -122,12 +122,18 @@ class KoolbaseBatchOp {
   final Map<String, dynamic>? data;
   final Map<String, dynamic>? match;
 
+  /// Update and delete: conditional when set -- the op applies only if the
+  /// record still carries this revision, and a mismatch rolls back the whole
+  /// batch with [KoolbaseRevisionMismatchException].
+  final int? expectedRevision;
+
   const KoolbaseBatchOp._({
     required this.type,
     this.collection,
     this.recordId,
     this.data,
     this.match,
+    this.expectedRevision,
   });
 
   /// Insert a new record into [collection].
@@ -135,13 +141,22 @@ class KoolbaseBatchOp {
           String collection, Map<String, dynamic> data) =>
       KoolbaseBatchOp._(type: 'insert', collection: collection, data: data);
 
-  /// Update the record identified by [recordId] with [data].
-  factory KoolbaseBatchOp.update(String recordId, Map<String, dynamic> data) =>
-      KoolbaseBatchOp._(type: 'update', recordId: recordId, data: data);
+  /// Update the record identified by [recordId] with [data]; conditional
+  /// when [expectedRevision] is given.
+  factory KoolbaseBatchOp.update(String recordId, Map<String, dynamic> data,
+          {int? expectedRevision}) =>
+      KoolbaseBatchOp._(
+          type: 'update',
+          recordId: recordId,
+          data: data,
+          expectedRevision: expectedRevision);
 
-  /// Delete the record identified by [recordId].
-  factory KoolbaseBatchOp.delete(String recordId) =>
-      KoolbaseBatchOp._(type: 'delete', recordId: recordId);
+  /// Delete the record identified by [recordId]; conditional when
+  /// [expectedRevision] is given (needs the API with conditional batch
+  /// deletes).
+  factory KoolbaseBatchOp.delete(String recordId, {int? expectedRevision}) =>
+      KoolbaseBatchOp._(
+          type: 'delete', recordId: recordId, expectedRevision: expectedRevision);
 
   /// Insert into [collection], or update the existing record matching [match].
   factory KoolbaseBatchOp.upsert(
@@ -158,6 +173,7 @@ class KoolbaseBatchOp {
         if (recordId != null) 'record_id': recordId,
         if (data != null) 'data': data,
         if (match != null) 'match': match,
+        if (expectedRevision != null) 'expected_revision': expectedRevision,
       };
 }
 

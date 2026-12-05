@@ -506,14 +506,20 @@ class KoolbaseRevisionMismatchException extends KoolbaseDataException {
   /// The revision the record now carries.
   final int? currentRevision;
 
-  /// The record as the server holds it now.
+  /// The record as the server holds it now. Null when the caller may not
+  /// read it ([readable] false): a failed write never discloses it.
   final Map<String, dynamic>? currentRecord;
+
+  /// Whether the caller may read the record now. False: the server withheld
+  /// it and said only the revisions. Null from an older API.
+  final bool? readable;
 
   const KoolbaseRevisionMismatchException(
     super.message, {
     this.expectedRevision,
     this.currentRevision,
     this.currentRecord,
+    this.readable,
   }) : super(code: 'revision_mismatch');
 }
 
@@ -636,6 +642,7 @@ KoolbaseException koolbaseDataError(
         expectedRevision: (details?['expected_revision'] as num?)?.toInt(),
         currentRevision: (details?['current_revision'] as num?)?.toInt(),
         currentRecord: details?['record'] as Map<String, dynamic>?,
+        readable: details?['readable'] as bool?,
       );
     // invalid_refresh_token is what the server actually sends when a session
     // is over. It was unmapped, so it fell through to the generic fallback
