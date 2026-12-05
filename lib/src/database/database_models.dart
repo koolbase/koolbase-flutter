@@ -178,6 +178,88 @@ class KoolbaseBatchOp {
 }
 
 /// The result of one operation in a [KoolbaseDatabaseClient.batch], in order.
+/// What a keyed [KoolbaseDatabase.mutate] returned (E4a).
+///
+/// On a first run, [results] holds each operation's result. On a retry the
+/// server had already run, [replayed] is true, [outcome] holds what the
+/// original write did (each record as that write left it) and [current] each
+/// record as it is now, never merged. A record the caller can no longer read
+/// comes back as `{\$id, readable: false}`, without values.
+class KoolbaseMutationResult {
+  final bool replayed;
+  final List<KoolbaseBatchResult>? results;
+  final List<KoolbaseMutationOutcome>? outcome;
+  final List<Map<String, dynamic>?>? current;
+  final bool valuesOmitted;
+
+  const KoolbaseMutationResult({
+    required this.replayed,
+    this.results,
+    this.outcome,
+    this.current,
+    this.valuesOmitted = false,
+  });
+
+  factory KoolbaseMutationResult.fromJson(Map<String, dynamic> json) {
+    if (json['replayed'] == true) {
+      return KoolbaseMutationResult(
+        replayed: true,
+        outcome: (json['outcome'] as List<dynamic>? ?? [])
+            .map((o) =>
+                KoolbaseMutationOutcome.fromJson(o as Map<String, dynamic>))
+            .toList(),
+        current: (json['current'] as List<dynamic>? ?? [])
+            .map((c) => c == null ? null : Map<String, dynamic>.from(c as Map))
+            .toList(),
+        valuesOmitted: json['values_omitted'] == true,
+      );
+    }
+    return KoolbaseMutationResult(
+      replayed: false,
+      results: (json['results'] as List<dynamic>? ?? [])
+          .map((r) => KoolbaseBatchResult.fromJson(r as Map<String, dynamic>))
+          .toList(),
+    );
+  }
+}
+
+/// What one operation of a keyed write did, as a replay reports it (E4a).
+class KoolbaseMutationOutcome {
+  final String type;
+  final String? collection;
+  final String? id;
+  final int? revisionBefore;
+  final int? revisionAfter;
+  final bool? created;
+
+  /// The record as the original write left it; null above the size cap.
+  final Map<String, dynamic>? record;
+
+  const KoolbaseMutationOutcome({
+    required this.type,
+    this.collection,
+    this.id,
+    this.revisionBefore,
+    this.revisionAfter,
+    this.created,
+    this.record,
+  });
+
+  factory KoolbaseMutationOutcome.fromJson(Map<String, dynamic> json) {
+    return KoolbaseMutationOutcome(
+      type: json['type'] as String? ?? '',
+      collection: json['collection'] as String?,
+      id: json['id'] as String?,
+      revisionBefore: (json['revision_before'] as num?)?.toInt(),
+      revisionAfter: (json['revision_after'] as num?)?.toInt(),
+      created: json['created'] as bool?,
+      record: json['record'] == null
+          ? null
+          : Map<String, dynamic>.from(json['record'] as Map),
+    );
+  }
+}
+
 class KoolbaseBatchResult {
   /// The operation type: insert, update, delete, or upsert.
   final String type;

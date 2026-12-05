@@ -253,7 +253,10 @@ class SyncEngine {
         final res = await _http
             .patch(
               Uri.parse('$baseUrl/v1/sdk/db/records/${write.recordId}'),
-              headers: headers,
+              // E4a: the write's own id as its key, so an update whose
+              // response was lost replays as a success instead of meeting its
+              // own revision as a conflict on the next attempt.
+              headers: {...headers, 'Idempotency-Key': write.id},
               // The revision the write was composed against. The server applies
               // the change only if the record still carries it, so nothing can
               // land between the client deciding the write is safe and the
@@ -279,7 +282,7 @@ class SyncEngine {
             .delete(
               Uri.parse(
                   '$baseUrl/v1/sdk/db/records/${write.recordId}${write.baseRevision != null ? '?expected_revision=${write.baseRevision}' : ''}'),
-              headers: headers,
+              headers: {...headers, 'Idempotency-Key': write.id},
             )
             .timeout(const Duration(seconds: 10));
         if (res.statusCode != 204) {

@@ -76,6 +76,17 @@ class KoolbaseDatabaseClient {
     _writeQueue = writeQueue;
   }
 
+  /// The headers of a write that must run exactly once (E4a): the key as
+  /// Idempotency-Key, and, when asked, the replay shape.
+  Future<Map<String, String>> _keyedHeaders(String? key,
+      {bool replayShape = false}) async {
+    return {
+      ...await _headers(),
+      if (key != null) 'Idempotency-Key': key,
+      if (key != null && replayShape) 'Accept-Idempotency': 'v2',
+    };
+  }
+
   Future<Map<String, String>> _headers() async {
     final headers = <String, String>{
       'Content-Type': 'application/json',
@@ -454,12 +465,16 @@ class KoolbaseDatabaseClient {
   Future<KoolbaseRecord> insert({
     required String collection,
     required Map<String, dynamic> data,
+
+    /// Runs this insert exactly once (E4a): one key per logical write, the
+    /// same on every retry of it.
+    String? idempotencyKey,
   }) async {
     try {
       final res = await _http
           .post(
             Uri.parse('$baseUrl/v1/sdk/db/insert'),
-            headers: await _headers(),
+            headers: await _keyedHeaders(idempotencyKey),
             body: jsonEncode({'collection': collection, 'data': data}),
           )
           .timeout(const Duration(seconds: 10));
@@ -609,11 +624,14 @@ class KoolbaseDatabaseClient {
     required String collection,
     required Map<String, dynamic> match,
     required Map<String, dynamic> data,
+
+    /// Runs this upsert exactly once (E4a).
+    String? idempotencyKey,
   }) async {
     final res = await _http
         .post(
           Uri.parse('$baseUrl/v1/sdk/db/upsert'),
-          headers: await _headers(),
+          headers: await _keyedHeaders(idempotencyKey),
           body: jsonEncode({
             'collection': collection,
             'match': match,
@@ -700,8 +718,10 @@ class KoolbaseDatabaseClient {
   ///   KoolbaseBatchOp.delete(cartItemId),
   /// ]);
   /// ```
-  Future<List<KoolbaseBatchResult>> batch(
-      List<KoolbaseBatchOp> operations) async {
+  Future<List<KoolbaseBatchResult>> batch(List<KoolbaseBatchOp> operations,
+      {
+      /// Runs this batch exactly once (E4a).
+      String? idempotencyKey}) async {
     if (operations.isEmpty) {
       throw ArgumentError('batch requires at least one operation');
     }
@@ -709,7 +729,7 @@ class KoolbaseDatabaseClient {
     final res = await _http
         .post(
           Uri.parse('$baseUrl/v1/sdk/db/batch'),
-          headers: await _headers(),
+          headers: await _keyedHeaders(idempotencyKey),
           body: jsonEncode({
             'operations': operations.map((o) => o.toJson()).toList(),
           }),
@@ -740,6 +760,40 @@ class KoolbaseDatabaseClient {
     }
 
     return results;
+  }
+
+  /// Runs [operations] as one atomic write, exactly once per [idempotencyKey]
+  /// (E4a), and says whether this call ran it or replayed it.
+  ///
+  /// Use one key per logical write and send the same key on every retry of
+  /// it. A first run returns [KoolbaseMutationResult.results]; a retry the
+  /// server had already run returns `replayed: true` with `outcome` (what the
+  /// original write did) and `current` (each record as it is now). The same
+  /// key with a different write throws with code `idempotency_key_reused`.
+  /// Online-only, as [batch].
+  Future<KoolbaseMutationResult> mutate(List<KoolbaseBatchOp> operations,
+      {required String idempotencyKey}) async {
+    if (operations.isEmpty) {
+      throw ArgumentError('mutate requires at least one operation');
+    }
+    final res = await _http
+        .post(
+          Uri.parse('$baseUrl/v1/sdk/db/batch'),
+          headers: await _keyedHeaders(idempotencyKey, replayShape: true),
+          body: jsonEncode({
+            'operations': operations.map((o) => o.toJson()).toList(),
+          }),
+        )
+        .timeout(const Duration(seconds: 15));
+    if (res.statusCode != 200) {
+      throw await koolbaseDataErrorNotifying(res,
+          onSessionExpired: _onSessionExpired, fallbackMessage: 'Mutate failed');
+    }
+    final result = KoolbaseMutationResult.fromJson(
+        jsonDecode(res.body) as Map<String, dynamic>);
+    // Whatever was written, or written before, live queries re-read.
+    unawaited(refreshAllCollectionStreams());
+    return result;
   }
 
   /// Manually sync all pending offline writes to the server.

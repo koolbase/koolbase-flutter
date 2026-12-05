@@ -1,3 +1,10 @@
+## 12.62.0
+
+* Writes that run exactly once (needs the API with E4a idempotency): insert, upsert and batch, and a record's update and delete, take idempotencyKey:. One key per logical write, the same on every retry of it: the server runs the write once, a retry gets the original answer, and the same key with a different write is refused with code idempotency_key_reused. Without a key, nothing changes.
+* Koolbase.db.mutate(operations, idempotencyKey: ...) runs operations atomically, exactly once, and returns a KoolbaseMutationResult: replayed: false with results when this call ran them, or replayed: true with outcome (what the original write did) and current (each record as it is now), never merged. A record you can no longer read comes back as {$id, readable: false} without values.
+* The offline queue sends each queued update's and delete's own id as its key. An update whose response was lost now replays as a success instead of meeting its own new revision as a conflict.
+* The README's install line is current again (it had stayed at 12.57.0).
+
 ## 12.61.0
 
 * Conditional batches (needs the API with E4a): KoolbaseBatchOp.update(id, data, expectedRevision: n) and KoolbaseBatchOp.delete(id, expectedRevision: n) apply only if the record still carries that revision; a mismatch rolls back the whole batch with KoolbaseRevisionMismatchException. Without it, ops are unconditional, as before.

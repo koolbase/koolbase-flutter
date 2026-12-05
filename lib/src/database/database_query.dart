@@ -716,6 +716,9 @@ class KoolbaseDocRef {
   Future<KoolbaseRecord> update(
     Map<String, dynamic> data, {
     int? expectedRevision,
+
+    /// Runs this update exactly once (E4a).
+    String? idempotencyKey,
   }) async {
     Map<String, dynamic>? baseline;
     int? baseRevision;
@@ -738,7 +741,10 @@ class KoolbaseDocRef {
       res = await _client
           .patch(
             Uri.parse('$baseUrl/v1/sdk/db/records/$recordId'),
-            headers: await _headers(),
+            headers: {
+              ...await _headers(),
+              if (idempotencyKey != null) 'Idempotency-Key': idempotencyKey,
+            },
             // Deliberately unconditional. This release adds optimistic
             // concurrency to queued replay only: a direct online write keeps the
             // overwrite semantics applications already depend on, and making
@@ -938,7 +944,12 @@ class KoolbaseDocRef {
   /// the record still carries that revision. Worth doing where a record may have
   /// changed since it was read — removing something on the strength of a version
   /// the user saw an hour ago is the more destructive kind of stale write.
-  Future<void> delete({int? expectedRevision}) async {
+  Future<void> delete({
+    int? expectedRevision,
+
+    /// Runs this delete exactly once (E4a).
+    String? idempotencyKey,
+  }) async {
     Map<String, dynamic>? baseline;
     int? baseRevision;
     String? collection;
@@ -960,7 +971,10 @@ class KoolbaseDocRef {
           .delete(
             Uri.parse(
                 '$baseUrl/v1/sdk/db/records/$recordId${expectedRevision != null ? '?expected_revision=$expectedRevision' : ''}'),
-            headers: await _headers(),
+            headers: {
+              ...await _headers(),
+              if (idempotencyKey != null) 'Idempotency-Key': idempotencyKey,
+            },
           )
           .timeout(const Duration(seconds: 10));
     } catch (_) {
