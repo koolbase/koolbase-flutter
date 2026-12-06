@@ -1,3 +1,9 @@
+## 12.66.0
+
+* Sort by a Choice field's declared order (needs the API of 6 Dec 2026): KbSort.choices(field) orders records as the field's choices are declared, on the server, before paging. Undeclared values follow, then empty ones.
+* Sections of KoolbaseCollectionList: sectionCollapsed hides a section's rows and keeps its header; sectionFooterBuilder builds what follows a section's last loaded row and is told how many of its rows are loaded, whether it is the last section loaded and whether the list has more to load; sectionsLeading is a widget above the first section.
+* KoolbaseSectionHeader takes figures, endFigures, a note, and expanded with onToggle, which makes the whole header a control at least 48 high that says its state. With none of them it is drawn exactly as before.
+
 ## 12.65.0
 
 * Derived values (needs the API with C6): KoolbaseAggregate takes derived, values the server works out from the request's measures, exactly and in one place, so an app does no arithmetic. KoolbaseDerived.difference, .ratio, .percentChange (a fraction: 0.25 is up 25%), .shareOfTotal and .changeFromPrevious. Each comes back in group.derived[name] as a KoolbaseDerivedValue: value, a decimal string, or a reason where there is none: no_value, zero_denominator, new (from 0 to above 0: show "New", never a percentage), no_change, no_prior_data.

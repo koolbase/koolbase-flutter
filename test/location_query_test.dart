@@ -22,6 +22,18 @@ void main() {
       'near': {'lat': 5.6, 'lng': -0.18},
     });
     expect(KbSort.asc('title').toJson(), {'field': 'title', 'dir': 'asc'});
+    // C2: a Choice field in its declared order.
+    expect(KbSort.choices('stage').toJson(), {
+      'field': 'stage',
+      'dir': 'asc',
+      'by': 'choices',
+    });
+    expect(KbSort.choices('stage', descending: true).toJson(), {
+      'field': 'stage',
+      'dir': 'desc',
+      'by': 'choices',
+    });
+    expect(KbSort.desc('title').toJson(), {'field': 'title', 'dir': 'desc'});
   });
 
   test('a point off the Earth, or no distance, is refused here', () {

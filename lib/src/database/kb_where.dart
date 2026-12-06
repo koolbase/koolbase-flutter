@@ -182,14 +182,22 @@ class KbValue {
 /// One sort field. Typed by the declaration; values that are empty or do
 /// not fit it come last both ways, and the record's id breaks ties.
 class KbSort {
-  const KbSort._(this.field, this.dir, [this._near]);
+  const KbSort._(this.field, this.dir, [this._near, this._by]);
 
   final String field;
   final String dir;
   final ({double lat, double lng})? _near;
+  final String? _by;
 
   static KbSort asc(String field) => KbSort._(field, 'asc');
   static KbSort desc(String field) => KbSort._(field, 'desc');
+
+  /// A Choice field in the order its choices are declared, on the server
+  /// and before the page: a list grouped by a stage runs Lead, Qualified,
+  /// Won, not alphabetically. Values no longer among the choices come after
+  /// them, and records with no value last, whichever way it runs.
+  static KbSort choices(String field, {bool descending = false}) =>
+      KbSort._(field, descending ? 'desc' : 'asc', null, 'choices');
 
   /// A location field (G5) by distance from [lat], [lng], nearest first;
   /// records with no position last.
@@ -204,6 +212,7 @@ class KbSort {
       'field': field,
       'dir': dir,
       if (p != null) 'near': {'lat': p.lat, 'lng': p.lng},
+      if (_by != null) 'by': _by,
     };
   }
 }

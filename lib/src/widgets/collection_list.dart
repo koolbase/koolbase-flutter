@@ -617,6 +617,9 @@ class KoolbaseCollectionList extends StatefulWidget {
     this.scrollDirection = Axis.vertical,
     this.groupBy,
     this.sectionHeaderBuilder,
+    this.sectionCollapsed,
+    this.sectionFooterBuilder,
+    this.sectionsLeading,
     this.search,
     this.onRows,
     this.scrollController,
@@ -731,6 +734,34 @@ class KoolbaseCollectionList extends StatefulWidget {
   /// opaque, or rows show through it.
   final Widget Function(BuildContext context, String section)?
       sectionHeaderBuilder;
+
+  /// Whether the section with this key is collapsed: its header stays --
+  /// pinned as any other -- and its rows and their separators are not
+  /// built. The app keeps which sections are collapsed, by key, and
+  /// rebuilds the list when one changes. Collapsing changes nothing about
+  /// what is loaded: the next page still loads, so later sections are
+  /// always reachable. With [groupBy] only.
+  final bool Function(String section)? sectionCollapsed;
+
+  /// Builds what follows a section's rows, or null for nothing: a line
+  /// saying that more of the section is not loaded, say. [loaded] is how
+  /// many records with this key are loaded, in every run of it; [last],
+  /// whether this is the last section loaded -- the only one that can
+  /// continue on the next page of a list sorted by its sections; [more],
+  /// whether the list has records still to load. Built after the last run
+  /// of a key, and not for a collapsed section. With [groupBy] only.
+  final Widget? Function(
+    BuildContext context,
+    String section,
+    int loaded,
+    bool last,
+    bool more,
+  )? sectionFooterBuilder;
+
+  /// Shown before the first section, scrolling away with the rows: a
+  /// notice about the whole list, such as a Retry for its sections'
+  /// figures. With [groupBy] only.
+  final Widget? sectionsLeading;
 
   @override
   State<KoolbaseCollectionList> createState() => _KoolbaseCollectionListState();
@@ -1002,6 +1033,26 @@ class _KoolbaseCollectionListState extends State<KoolbaseCollectionList> {
     Widget header(String key) =>
         widget.sectionHeaderBuilder?.call(context, key) ??
         KoolbaseSectionHeader(label: key);
+    bool collapsed(String key) => widget.sectionCollapsed?.call(key) ?? false;
+    // How many records of each key are loaded, and each key's last run:
+    // a key that comes back later gets its footer once, after that run.
+    final loaded = <String, int>{};
+    final lastRun = <String, _Section>{};
+    for (final s in sections) {
+      loaded[s.key] = (loaded[s.key] ?? 0) + (s.end - s.start);
+      lastRun[s.key] = s;
+    }
+    Widget? footer(_Section s) =>
+        identical(lastRun[s.key], s) && !collapsed(s.key)
+            ? widget.sectionFooterBuilder?.call(
+                context,
+                s.key,
+                loaded[s.key] ?? 0,
+                identical(s, sections.last),
+                _more,
+              )
+            : null;
+    final leading = widget.sectionsLeading;
     final more = _more
         ? _LoadMore(
             loading: _controller.loadingMore,
@@ -1019,12 +1070,15 @@ class _KoolbaseCollectionListState extends State<KoolbaseCollectionList> {
           mainAxisSize: MainAxisSize.min,
           crossAxisAlignment: CrossAxisAlignment.stretch,
           children: [
+            if (leading != null) leading,
             for (final s in sections) ...[
               header(s.key),
-              for (var i = s.start; i < s.end; i++) ...[
-                if (i > s.start) separator(context, i - 1),
-                widget.itemBuilder(context, records[i]),
-              ],
+              if (!collapsed(s.key))
+                for (var i = s.start; i < s.end; i++) ...[
+                  if (i > s.start) separator(context, i - 1),
+                  widget.itemBuilder(context, records[i]),
+                ],
+              if (footer(s) case final f?) f,
             ],
             if (more != null) more,
           ],
@@ -1042,23 +1096,28 @@ class _KoolbaseCollectionListState extends State<KoolbaseCollectionList> {
         slivers: [
           if (padding.top > 0)
             SliverToBoxAdapter(child: SizedBox(height: padding.top)),
+          if (leading != null)
+            SliverToBoxAdapter(child: Padding(padding: sides, child: leading)),
           for (final s in sections)
             SliverMainAxisGroup(
               slivers: [
                 PinnedHeaderSliver(
                   child: Padding(padding: sides, child: header(s.key)),
                 ),
-                SliverList.separated(
-                  itemCount: s.end - s.start,
-                  separatorBuilder: (context, i) => Padding(
-                    padding: sides,
-                    child: separator(context, s.start + i),
+                if (!collapsed(s.key))
+                  SliverList.separated(
+                    itemCount: s.end - s.start,
+                    separatorBuilder: (context, i) => Padding(
+                      padding: sides,
+                      child: separator(context, s.start + i),
+                    ),
+                    itemBuilder: (context, i) => Padding(
+                      padding: sides,
+                      child: widget.itemBuilder(context, records[s.start + i]),
+                    ),
                   ),
-                  itemBuilder: (context, i) => Padding(
-                    padding: sides,
-                    child: widget.itemBuilder(context, records[s.start + i]),
-                  ),
-                ),
+                if (footer(s) case final f?)
+                  SliverToBoxAdapter(child: Padding(padding: sides, child: f)),
               ],
             ),
           if (more != null)
@@ -1136,10 +1195,37 @@ class KoolbaseSectionHeader extends StatelessWidget {
     required this.label,
     this.backgroundColor,
     this.padding = const EdgeInsets.fromLTRB(16, 16, 16, 8),
+    this.figures = const [],
+    this.endFigures = const [],
+    this.note,
+    this.more,
+    this.expanded,
+    this.onToggle,
   });
 
   /// The text shown.
   final String label;
+
+  /// Figures beside the label, in the label's own text with figures of one
+  /// width. Empty: none.
+  final List<String> figures;
+
+  /// Figures at the far end of the header.
+  final List<String> endFigures;
+
+  /// A note in place of figures ("Fewer than 5"), in caption text.
+  final String? note;
+
+  /// What a screen reader hears after the figures: that more of the group
+  /// is not loaded. Not drawn here.
+  final String? more;
+
+  /// Whether the section is open. Null: it does not collapse.
+  final bool? expanded;
+
+  /// Collapse or open the section. With [expanded]: the whole header is the
+  /// control, at least 48 high, announced as a button with its state.
+  final VoidCallback? onToggle;
 
   /// Defaults to the theme's scaffold background, so a pinned header covers
   /// the rows scrolling beneath it.
@@ -1150,19 +1236,90 @@ class KoolbaseSectionHeader extends StatelessWidget {
   @override
   Widget build(BuildContext context) {
     final theme = Theme.of(context);
-    return Semantics(
-      header: true,
-      child: ColoredBox(
-        color: backgroundColor ?? theme.scaffoldBackgroundColor,
-        child: Padding(
-          padding: padding,
-          child: Text(
-            label,
-            style: theme.textTheme.labelLarge?.copyWith(
-              color: theme.colorScheme.onSurfaceVariant,
-            ),
+    final style = theme.textTheme.labelLarge?.copyWith(
+      color: theme.colorScheme.onSurfaceVariant,
+    );
+    final plain = figures.isEmpty &&
+        endFigures.isEmpty &&
+        note == null &&
+        more == null &&
+        expanded == null;
+    if (plain) {
+      return Semantics(
+        header: true,
+        child: ColoredBox(
+          color: backgroundColor ?? theme.scaffoldBackgroundColor,
+          child: Padding(
+            padding: padding,
+            child: Text(label, style: style),
           ),
         ),
+      );
+    }
+    final figure = style?.copyWith(
+      fontFeatures: const [FontFeature.tabularFigures()],
+    );
+    final caption = theme.textTheme.bodySmall?.copyWith(
+      color: theme.colorScheme.onSurfaceVariant,
+    );
+    final said = [
+      label,
+      ...figures,
+      ...endFigures,
+      if (note != null) note!,
+      if (more != null) more!,
+    ].join(', ');
+    final open = expanded;
+    final row = Padding(
+      padding: padding,
+      child: Row(
+        children: [
+          if (open != null)
+            Padding(
+              padding: const EdgeInsetsDirectional.only(end: 4),
+              child: Icon(
+                open ? Icons.expand_more : Icons.chevron_right,
+                size: 20,
+                color: theme.colorScheme.onSurfaceVariant,
+              ),
+            ),
+          Flexible(
+            child: Text(label, style: style, overflow: TextOverflow.ellipsis),
+          ),
+          for (final f in figures)
+            Padding(
+              padding: const EdgeInsetsDirectional.only(start: 8),
+              child: Text(f, style: figure),
+            ),
+          const Spacer(),
+          if (note != null) Text(note!, style: caption),
+          for (final f in endFigures)
+            Padding(
+              padding: const EdgeInsetsDirectional.only(start: 8),
+              child: Text(f, style: figure),
+            ),
+        ],
+      ),
+    );
+    return Semantics(
+      header: true,
+      button: open != null && onToggle != null ? true : null,
+      // Its state, said after the label on every Flutter version.
+      value: open == null ? null : (open ? 'Expanded' : 'Collapsed'),
+      label: said,
+      excludeSemantics: true,
+      onTap: open != null ? onToggle : null,
+      child: ColoredBox(
+        color: backgroundColor ?? theme.scaffoldBackgroundColor,
+        child: open != null && onToggle != null
+            ? InkWell(
+                onTap: onToggle,
+                child: ConstrainedBox(
+                  constraints: const BoxConstraints(minHeight: 48),
+                  child: row,
+                ),
+              )
+            : row,
       ),
     );
   }

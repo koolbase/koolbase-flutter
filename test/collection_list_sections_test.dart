@@ -289,4 +289,179 @@ void main() {
     expect(find.byType(ListView), findsOneWidget);
     expect(find.byType(Divider), findsOneWidget);
   });
+
+  // 12.66.0 (C2): collapsed sections, a section's footer, and what leads
+  // the sections.
+  Widget figured(
+    KoolbaseCollectionController c, {
+    Set<String> closed = const {},
+    bool scrollsWithPage = false,
+    Widget? leading,
+    List<String>? footers,
+  }) =>
+      KoolbaseCollectionList(
+        collection: 'events',
+        controller: c,
+        scrollsWithPage: scrollsWithPage,
+        groupBy: _day,
+        sectionCollapsed: closed.contains,
+        sectionsLeading: leading,
+        sectionFooterBuilder: (context, key, loaded, last, more) {
+          footers?.add('$key:$loaded:$last:$more');
+          return Text('$key has $loaded${last ? ' (last)' : ''}');
+        },
+        separatorBuilder: (context, i) => const Divider(height: 1),
+        itemBuilder: (context, r) => SizedBox(
+          height: 50,
+          child: Text(r.data['title'] as String),
+        ),
+      );
+
+  for (final inPage in [false, true]) {
+    final where = inPage ? 'in a scrolling page' : 'scrolling itself';
+
+    testWidgets('a collapsed section keeps its header and loses its rows, '
+        '$where', (tester) async {
+      final c = _controller([
+        _recs(['Mon:a', 'Mon:b', 'Tue:c']),
+      ], total: 3);
+      Widget at(Set<String> closed) => _app(
+            inPage
+                ? SingleChildScrollView(
+                    child: figured(c, closed: closed, scrollsWithPage: true),
+                  )
+                : figured(c, closed: closed),
+          );
+      await tester.pumpWidget(at({'Mon'}));
+      await _settle(tester);
+      expect(tester.takeException(), isNull);
+      expect(find.byType(KoolbaseSectionHeader), findsNWidgets(2));
+      expect(find.text('a'), findsNothing);
+      expect(find.text('b'), findsNothing);
+      expect(find.text('c'), findsOneWidget);
+      // No separator is left behind: Mon's one separator is gone, and Tue
+      // has a single row.
+      expect(find.byType(Divider), findsNothing);
+      // A collapsed section has no footer; the open one has its own.
+      expect(find.text('Mon has 2'), findsNothing);
+      expect(find.text('Tue has 1 (last)'), findsOneWidget);
+      // Opened again: by key, the same section.
+      await tester.pumpWidget(at(const {}));
+      await _settle(tester);
+      expect(find.text('a'), findsOneWidget);
+      expect(find.text('b'), findsOneWidget);
+      expect(find.byType(Divider), findsOneWidget);
+      expect(find.text('Mon has 2'), findsOneWidget);
+      expect(_top(tester, 'b'), lessThan(_top(tester, 'Mon has 2')));
+      expect(_top(tester, 'Mon has 2'), lessThan(_top(tester, 'Tue')));
+    });
+
+    testWidgets('what leads the sections sits before the first header, '
+        '$where', (tester) async {
+      final c = _controller([
+        _recs(['Mon:a', 'Tue:c']),
+      ], total: 2);
+      final list = figured(
+        c,
+        scrollsWithPage: inPage,
+        leading: const Text('Totals failed'),
+      );
+      await tester.pumpWidget(
+        _app(inPage ? SingleChildScrollView(child: list) : list),
+      );
+      await _settle(tester);
+      expect(tester.takeException(), isNull);
+      expect(find.text('Totals failed'), findsOneWidget);
+      expect(_top(tester, 'Totals failed'), lessThan(_top(tester, 'Mon')));
+    });
+  }
+
+  testWidgets('a key that comes back gets one footer, after its last run, '
+      'counting every run', (tester) async {
+    final c = _controller([
+      _recs(['Mon:a', 'Tue:b', 'Mon:c']),
+    ], total: 3);
+    final seen = <String>[];
+    await tester.pumpWidget(_app(figured(c, footers: seen)));
+    await _settle(tester);
+    expect(tester.takeException(), isNull);
+    expect(find.text('Mon has 2 (last)'), findsOneWidget);
+    expect(find.text('Mon has 2'), findsNothing);
+    expect(find.text('Tue has 1'), findsOneWidget);
+    expect(_top(tester, 'c'), lessThan(_top(tester, 'Mon has 2 (last)')));
+    // Everything is loaded: no more to come.
+    expect(seen.toSet(), {'Mon:2:true:false', 'Tue:1:false:false'});
+  });
+
+  testWidgets('collapsing a section never stops the next page loading',
+      (tester) async {
+    // A first page of one section, collapsed: nothing but its header is on
+    // screen, and the list still loads the page after it.
+    final c = _controller([
+      _recs(['Mon:a', 'Mon:b']),
+      _recs(['Tue:c']),
+    ], total: 3);
+    final seen = <String>[];
+    await tester.pumpWidget(_app(figured(c, closed: {'Mon'}, footers: seen)));
+    await _settle(tester);
+    await tester.pumpAndSettle();
+    // The second page arrived: Tue is the last section, with no more to come.
+    expect(seen.last, 'Tue:1:true:false');
+    expect(tester.takeException(), isNull);
+    expect(find.text('Tue'), findsOneWidget);
+    expect(find.text('c'), findsOneWidget);
+    expect(find.text('a'), findsNothing);
+  });
+
+  testWidgets('without the new builders, a grouped list is as it was',
+      (tester) async {
+    final c = _controller([
+      _recs(['Mon:a', 'Mon:b', 'Tue:c']),
+    ], total: 3);
+    await tester.pumpWidget(_app(_list(c)));
+    await _settle(tester);
+    expect(find.byType(KoolbaseSectionHeader), findsNWidgets(2));
+    expect(find.text('a'), findsOneWidget);
+    expect(find.byType(Divider), findsOneWidget);
+  });
+
+  testWidgets('C2: a header with figures, a note and a collapse control',
+      (tester) async {
+    var taps = 0;
+    final handle = tester.ensureSemantics();
+    await tester.pumpWidget(MaterialApp(
+      home: Scaffold(
+        body: KoolbaseSectionHeader(
+          label: 'Won',
+          figures: const ['12'],
+          endFigures: const ['4500'],
+          more: '3 of 12 shown',
+          expanded: false,
+          onToggle: () => taps++,
+        ),
+      ),
+    ));
+    expect(find.text('12'), findsOneWidget);
+    expect(find.text('4500'), findsOneWidget);
+    expect(find.byIcon(Icons.chevron_right), findsOneWidget);
+    // At least 48 high: a touch target.
+    expect(tester.getSize(find.byType(InkWell)).height, greaterThanOrEqualTo(48));
+    expect(
+      find.bySemanticsLabel('Won, 12, 4500, 3 of 12 shown'),
+      findsOneWidget,
+    );
+    await tester.tap(find.text('Won'));
+    expect(taps, 1);
+    handle.dispose();
+  });
+
+  testWidgets('C2: a note stands in place of the figures', (tester) async {
+    await tester.pumpWidget(const MaterialApp(
+      home: Scaffold(
+        body: KoolbaseSectionHeader(label: 'Lost', note: 'Fewer than 5'),
+      ),
+    ));
+    expect(find.text('Fewer than 5'), findsOneWidget);
+    expect(find.byType(InkWell), findsNothing);
+  });
 }
